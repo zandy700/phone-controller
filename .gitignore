@@ -1,0 +1,12 @@
+# Private to each computer: certificate keys and the pairing code
+.certs/
+# Build output and local files
+dist/
+ios/build/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+__pycache__/
+# Promo working files (the finished video and its sources are kept)
+promo/captures/
+promo/music.wav

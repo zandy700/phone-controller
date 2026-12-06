@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en" data-os="mac">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Controller">
+<meta name="theme-color" content="#10131a">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<title>Controller</title>
+<style>
+  :root {
+    /* Night track: the controller is used in a dark room next to a game. */
+    --bg: #10131a; --panel: #1a1e27; --panel-2: #252a35; --line: #313744;
+    --text: #edf0f5; --dim: #8e97a8;
+    --signal: #ffb020;   /* steering: the dial, its readout and the tilt controls */
+    --green: #34d399; --red: #f87171; --blue: #38bdf8; --amber: #fbbf24;
+    --round: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    overscroll-behavior: none;
+    margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    overflow: hidden; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input { font: inherit; -webkit-user-select: text; user-select: text; }
+  [hidden] { display: none !important; }
+
+  /* ---------- Stage: where the buttons live ---------- */
+  #stage { position: fixed; inset: 0; touch-action: none; }
+  #stage.editing {
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,.12) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,.12) 1px, transparent 1px),
+      linear-gradient(to right, rgba(255,255,255,.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,.045) 1px, transparent 1px);
+    background-size: 50% 50%, 50% 50%, 5% 5%, 5% 5%;
+    background-position: 50% 0, 0 50%, 0 0, 0 0;
+  }
+  #stage.editing.nosnap { background-image: none; }
+  #surface { position: fixed; inset: 0; touch-action: none; z-index: 2; }
+
+  .cbtn {
+    position: absolute; display: grid; place-items: center; text-align: center;
+    background: color-mix(in srgb, var(--c) 15%, transparent);
+    border: 1.5px solid color-mix(in srgb, var(--c) 55%, transparent);
+    color: var(--c); transition: transform .06s, background .06s, box-shadow .06s;
+  }
+  .cbtn > div:first-child { width: 100%; }
+  .cbtn .lbl { font-weight: 700; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 92%; margin: 0 auto; }
+  .cbtn .cap {
+    display: inline-block; margin-top: 5px; padding: 2px 7px; border-radius: 99px;
+    font: 600 .5em/1.3 ui-monospace, "SF Mono", Menlo, monospace; background: rgba(255,255,255,.08);
+    max-width: 92%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top;
+  }
+  .cbtn.on {
+    background: color-mix(in srgb, var(--c) 55%, transparent); border: 3px solid var(--c);
+    color: #fff; transform: scale(.96); box-shadow: 0 0 26px -4px var(--c);
+  }
+  .editing .cbtn { outline: 1px dashed rgba(255,255,255,.28); outline-offset: 4px; cursor: grab; }
+  .editing .cbtn.sel { outline: 2px dashed #fff; }
+  .handle {
+    display: none; position: absolute; right: -13px; bottom: -13px; width: 28px; height: 28px;
+    border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5); touch-action: none;
+  }
+  .handle::after {
+    content: ""; position: absolute; inset: 8px; border-right: 2.5px solid #111; border-bottom: 2.5px solid #111;
+  }
+  .editing .cbtn.sel .handle { display: block; }
+
+  /* ---------- Bars ---------- */
+  .bar {
+    position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    z-index: 5; display: flex; align-items: center; gap: 6px; padding: 6px;
+    border-radius: 99px; background: rgba(0,0,0,.62); border: 1px solid rgba(255,255,255,.08);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  }
+  .ib { width: 44px; height: 38px; border-radius: 99px; display: grid; place-items: center; color: rgba(255,255,255,.9); }
+  .ib svg { width: 19px; height: 19px; }
+  .ib:active, .tb:active, .meterbtn:active { background: rgba(255,255,255,.14); }
+  .tb { height: 38px; padding: 0 13px 0 10px; border-radius: 99px; display: flex; align-items: center; gap: 6px;
+        background: rgba(255,255,255,.08); font-size: 13px; font-weight: 600; color: rgba(255,255,255,.92); white-space: nowrap; }
+  .tb svg { width: 17px; height: 17px; }
+  .tb.off { opacity: .5; }
+  .ib.fill { background: rgba(255,255,255,.08); }
+  .status { display: flex; align-items: center; gap: 7px; padding: 0 8px 0 10px; font-size: 13px; color: var(--dim); white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+  .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.bad { background: var(--red); }
+  .meterbtn { height: 38px; padding: 0 10px; border-radius: 99px; display: flex; align-items: center; gap: 8px; }
+  .meterbtn svg { width: 17px; height: 17px; color: var(--signal); }
+  .track { width: 86px; height: 6px; border-radius: 6px; background: rgba(255,255,255,.12); position: relative; display: block; }
+  .track::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: rgba(255,255,255,.5); }
+  #fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; border-radius: 6px; background: #fff; }
+  .done { height: 38px; padding: 0 18px; border-radius: 99px; background: var(--green); color: #06110c; font-weight: 700; font-size: 14px; }
+  #toast {
+    position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); top: calc(max(8px, env(safe-area-inset-top)) + 58px);
+    padding: 9px 16px; border-radius: 12px; background: rgba(26,30,39,.94); border: 1px solid var(--line);
+    font-size: 13px; color: var(--text); white-space: nowrap; pointer-events: none; transition: opacity .3s;
+  }
+  #toast b { color: var(--signal); font-weight: 600; }
+
+  /* ---------- Inspector ---------- */
+  #inspector {
+    position: fixed; z-index: 6; width: 300px;
+    top: calc(max(8px, env(safe-area-inset-top)) + 54px); bottom: max(10px, env(safe-area-inset-bottom));
+    background: #1c1d21; border: 1px solid rgba(255,255,255,.08); border-radius: 18px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.55); overflow-y: auto; touch-action: pan-y; padding: 14px 16px 16px;
+  }
+  #inspector.left { left: max(12px, env(safe-area-inset-left)); }
+  #inspector.right { right: max(12px, env(safe-area-inset-right)); }
+  .ihead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-weight: 700; font-size: 16px; }
+  .field { margin-top: 12px; }
+  .field > label, .field > .t { display: block; font-size: 12px; font-weight: 600; color: var(--dim); margin-bottom: 6px; }
+  .text { width: 100%; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+  .keybtn { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 9px; background: var(--panel-2); }
+  .keybtn b { font: 700 16px ui-monospace, "SF Mono", Menlo, monospace; }
+  .keybtn span { color: var(--dim); font-size: 13px; }
+  .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+  .sw { width: 26px; height: 26px; border-radius: 50%; }
+  .sw.sel { box-shadow: 0 0 0 2px #1c1d21, 0 0 0 4px #fff; }
+  .seg { display: flex; background: var(--panel-2); border-radius: 9px; padding: 2px; }
+  .seg button { flex: 1; padding: 7px 0; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--dim); }
+  .seg button.sel { background: #3a3f4a; color: #fff; }
+  input[type=range] { width: 100%; accent-color: var(--green); }
+  .row2 { display: flex; justify-content: space-between; margin-top: 16px; font-weight: 600; font-size: 14px; }
+  .danger { color: var(--red); }
+
+  /* ---------- Full-screen sheets ---------- */
+  .sheet {
+    position: fixed; inset: 0; z-index: 10; background: var(--bg); overflow-y: auto; touch-action: pan-y;
+    padding: max(14px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 24px max(24px, env(safe-area-inset-left));
+  }
+  .shead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+           position: sticky; top: -14px; margin-top: -14px; padding: 14px 0 8px; background: var(--bg); z-index: 1; }
+  .shead h2 { margin: 0; font-size: 19px; }
+  .ghost { padding: 9px 16px; border-radius: 10px; background: var(--panel-2); font-weight: 600; }
+  .group { margin: 14px 0 8px; font-size: 12px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 8px; }
+  .keys.wide { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+  .key { height: 44px; border-radius: 9px; background: rgba(255,255,255,.08); font: 600 16px ui-monospace, "SF Mono", Menlo, monospace; }
+  .key.cur { background: color-mix(in srgb, var(--green) 35%, transparent); box-shadow: inset 0 0 0 2px var(--green); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; max-width: 760px; margin: 0 auto; }
+  .cols h3 { margin: 6px 0 4px; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
+  .line { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .line output { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
+  .line input[type=range] { flex: 1; }
+  .line .keybtn { width: auto; min-width: 96px; padding: 6px 10px; }
+  input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--green); }
+  .note { color: var(--dim); font-size: 12px; margin: 10px 0 0; }
+
+  /* ---------- Steering sheet ---------- */
+  .split { display: grid; grid-template-columns: minmax(190px, 36%) 1fr; gap: 12px 30px; max-width: 900px; margin: 0 auto; }
+  .dialpane { position: sticky; top: 54px; align-self: start; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  #dial { width: 100%; max-width: 220px; max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px); min-height: 120px; touch-action: none; cursor: grab; }
+  #dial .zone { fill: none; stroke: var(--signal); stroke-width: 8; stroke-linecap: round; opacity: .3; }
+  #dial .dead { fill: none; stroke: var(--dim); stroke-width: 8; opacity: .55; }
+  #dial .tick { stroke: var(--signal); stroke-width: 4; stroke-linecap: round; }
+  #dial .rim { fill: none; stroke: #3a4150; stroke-width: 15; }
+  #dial .spoke { stroke: #3a4150; stroke-width: 11; stroke-linecap: round; fill: none; }
+  #dial .hub { fill: #2a303c; stroke: #48505f; stroke-width: 2; }
+  #dial .notch { stroke: var(--signal); stroke-width: 9; stroke-linecap: round; }
+  #dial.full .rim { stroke: color-mix(in srgb, var(--signal) 55%, #3a4150); }
+  .readout { font: 800 22px/1.1 var(--round); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .outbar { width: 160px; height: 6px; border-radius: 6px; background: rgba(255,255,255,.1); position: relative; }
+  .outbar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: rgba(255,255,255,.45); }
+  #outFill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; border-radius: 6px; background: var(--signal); }
+  .dialhint { color: var(--dim); font-size: 12px; text-align: center; margin: 0; max-width: 220px; }
+  .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 2px 0 6px; }
+  .presets button { padding: 10px 12px; border-radius: 12px; background: var(--panel-2); text-align: left; }
+  .presets b { display: block; font: 700 15px var(--round); }
+  .presets span { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; }
+  .presets button.sel { box-shadow: inset 0 0 0 2px var(--signal); }
+  .presets button.sel b { color: var(--signal); }
+  .ctl { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .ctlh { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+  .ctlh output { font: 600 13px var(--round); color: var(--signal); font-variant-numeric: tabular-nums; }
+  .ends { display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; margin-top: 2px; }
+  .sub { color: var(--dim); font-size: 12px; margin: 7px 0 0; min-height: 1.3em; }
+  #settings input[type=range] { accent-color: var(--signal); }
+  #settings .seg button.sel { background: color-mix(in srgb, var(--signal) 26%, var(--panel-2)); color: #fff; }
+  #settings h3 { margin: 22px 0 2px; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
+  .keys2 { display: flex; gap: 8px; }
+  .keys2 .keybtn { width: auto; gap: 10px; padding: 7px 11px; }
+  .keys2 .keybtn span { font-size: 12px; }
+  .shead h2 { font-family: var(--round); font-weight: 800; letter-spacing: -.01em; }
+
+  /* ---------- Start, dialogs, rotate ---------- */
+  .center { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(9,10,13,.97); padding: 20px; }
+  .card { max-width: 440px; text-align: center; }
+  .card h1 { margin: 0 0 6px; font: 800 30px var(--round); letter-spacing: -.02em; }
+  .card p { color: var(--dim); margin: 0 0 16px; }
+  .primary { padding: 15px 34px; border-radius: 14px; background: var(--green); color: #06110c; font-weight: 700; font-size: 17px; }
+  .codein { width: 200px; text-align: center; font: 600 24px ui-monospace, "SF Mono", Menlo, monospace; padding: 10px; margin-bottom: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+  .err { color: var(--red); min-height: 1.2em; margin-top: 12px !important; }
+  .dlg { background: #1c1d21; border-radius: 18px; padding: 20px; width: 320px; text-align: center; }
+  .dlg h3 { margin: 0 0 4px; }
+  .dlg p { color: var(--dim); margin: 0 0 14px; font-size: 14px; }
+  .dlg button { display: block; width: 100%; padding: 12px; border-radius: 11px; background: var(--panel-2); font-weight: 600; margin-top: 8px; }
+  #rotate { z-index: 30; display: none; }
+  @media (orientation: portrait) { #rotate { display: flex; } }
+</style>
+</head>
+<body>
+
+<div id="stage"></div>
+<div id="surface"></div>
+
+<div class="bar" id="playbar">
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Not connected</span></div>
+  <button class="meterbtn" id="meter" aria-label="Steering settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="13" r="2.5"/><path d="M3.5 11.5l6 1M20.5 11.5l-6 1M12 15.5V21"/></svg>
+    <span class="track"><span id="fill"></span></span>
+  </button>
+  <button class="ib" id="centerBtn" aria-label="Set straight ahead">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+  </button>
+  <button class="ib" id="editBtn" aria-label="Edit buttons">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/></svg>
+  </button>
+  <button class="ib" id="fsBtn" aria-label="Full screen" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+  </button>
+  <button class="ib" id="gearBtn" aria-label="Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+  </button>
+</div>
+
+<div class="bar" id="editbar" hidden>
+  <button class="tb" id="addBtn">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add button
+  </button>
+  <button class="tb" id="snapBtn" aria-pressed="true">
+    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="4" height="4" rx="1"/><rect x="10" y="4" width="4" height="4" rx="1"/><rect x="16" y="4" width="4" height="4" rx="1"/><rect x="4" y="10" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="16" y="10" width="4" height="4" rx="1"/><rect x="4" y="16" width="4" height="4" rx="1"/><rect x="10" y="16" width="4" height="4" rx="1"/><rect x="16" y="16" width="4" height="4" rx="1"/></svg>Snap
+  </button>
+  <button class="tb" id="steerBtn">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="13" r="2.5"/><path d="M3.5 11.5l6 1M20.5 11.5l-6 1M12 15.5V21"/></svg>Steering
+  </button>
+  <button class="tb" id="resetBtn">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg>Start over
+  </button>
+  <button class="done" id="doneBtn">Done</button>
+</div>
+<div id="toast" hidden>Drag to move · drag the <b>corner dot</b> to resize · tap a button to change its key</div>
+
+<div id="inspector" hidden>
+  <div class="ihead">Edit button
+    <button class="ib" id="closeInsp" aria-label="Close" style="width:30px;height:30px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="field"><label for="iName">Name</label><input class="text" id="iName" maxlength="24" autocomplete="off"></div>
+  <div class="field"><span class="t">Key on <span class="pcname">Mac</span></span><button class="keybtn" id="iKey"><b></b><span>Change ›</span></button></div>
+  <div class="field"><span class="t">Color</span><div class="swatches" id="iColors"></div></div>
+  <div class="field"><span class="t">Shape</span><div class="seg" id="iShape"><button data-v="rounded">Rectangle</button><button data-v="circle">Circle</button></div></div>
+  <div class="field"><label for="iW">Width <span id="iWv"></span></label><input type="range" id="iW" min="0.06" max="0.9" step="0.005"></div>
+  <div class="field"><label for="iH">Height <span id="iHv"></span></label><input type="range" id="iH" min="0.08" max="0.95" step="0.005"></div>
+  <div class="row2"><button id="iDup">Duplicate</button><button class="danger" id="iDel">Delete</button></div>
+</div>
+
+<div class="sheet" id="keypicker" hidden>
+  <div class="shead"><h2 id="kpTitle">Pick a key</h2><div><button class="ghost" id="kpCancel">Cancel</button> <button class="ghost" id="kpDone" hidden style="background:var(--green);color:#04140d">Done</button></div></div>
+  <div id="kpCombo" hidden>
+    <div class="seg" id="kpMode"><button data-v="one">One key</button><button data-v="combo">Combo (keys held together)</button></div>
+    <div id="kpChosen" style="margin-top:10px;padding:12px;border-radius:10px;background:rgba(255,255,255,.06);display:flex;justify-content:space-between;align-items:center"><span></span><button class="ghost" id="kpClear" style="padding:5px 12px">Clear</button></div>
+  </div>
+  <div id="kpBody"></div>
+</div>
+
+<div class="sheet" id="settings" hidden>
+  <div class="shead"><h2>Steering</h2><button class="done" id="setDone">Done</button></div>
+  <div class="split">
+    <div class="dialpane">
+      <svg id="dial" viewBox="0 0 240 240" role="img" aria-label="Steering preview">
+        <path id="dZone" class="zone"/>
+        <path id="dDead" class="dead"/>
+        <line id="dTickL" class="tick"/><line id="dTickR" class="tick"/>
+        <g id="wheelG">
+          <circle cx="120" cy="124" r="78" class="rim"/>
+          <path d="M48 132 L98 127 M192 132 L142 127 M120 148 V196" class="spoke"/>
+          <circle cx="120" cy="128" r="22" class="hub"/>
+          <path d="M120 40 V60" class="notch"/>
+        </g>
+      </svg>
+      <div class="readout" id="readout">Straight</div>
+      <div class="outbar"><div id="outFill"></div></div>
+      <p class="dialhint" id="dialHint"></p>
+      <button class="ghost" id="recenter">Set straight ahead</button>
+    </div>
+    <div>
+      <div class="presets" id="presets">
+        <button data-p="relaxed"><b>Relaxed</b><span>Big tilts, gentle</span></button>
+        <button data-p="balanced"><b>Balanced</b><span>The default</span></button>
+        <button data-p="twitchy"><b>Twitchy</b><span>Small tilts, fast</span></button>
+      </div>
+      <div class="ctl">
+        <label class="ctlh" for="sens"><span>Sensitivity</span><output id="sensO"></output></label>
+        <input type="range" id="sens" min="1" max="10" step="0.1">
+        <div class="ends"><span>Calm</span><span>Twitchy</span></div>
+      </div>
+      <div class="ctl">
+        <div class="ctlh"><span>Response near center</span></div>
+        <div class="seg" id="curve"><button data-v="1.8">Gentle</button><button data-v="1">Even</button><button data-v="0.6">Quick</button></div>
+        <p class="sub" id="curveNote"></p>
+      </div>
+      <div class="ctl">
+        <label class="ctlh" for="dead"><span>Ignore small wobbles</span><output id="deadO"></output></label>
+        <input type="range" id="dead" min="0" max="12" step="0.5">
+      </div>
+      <div class="ctl">
+        <label class="ctlh" for="smooth"><span>Smoothing</span><output id="smoothO"></output></label>
+        <input type="range" id="smooth" min="0" max="0.9" step="0.05">
+        <div class="ends"><span>Instant</span><span>Smooth</span></div>
+      </div>
+      <h3>More</h3>
+      <label class="line">Tilt to steer <input type="checkbox" id="sEnabled"></label>
+      <label class="line">Reverse direction <input type="checkbox" id="sInvert"></label>
+      <div class="line">Steer keys
+        <span class="keys2"><button class="keybtn" id="sLeft"><span>Left</span><b></b></button><button class="keybtn" id="sRight"><span>Right</span><b></b></button></span></div>
+      <div class="line">Key presses <div class="seg" id="sMode" style="width:190px"><button data-v="pwm">Smooth</button><button data-v="hold">Simple</button></div></div>
+      <p class="note">Games only see a steer key as on or off. Smooth taps it faster the further you tilt; choose Simple if the car wobbles.</p>
+      <label class="line" id="vibLine" hidden>Vibrate on press <input type="checkbox" id="sVibrate"></label>
+      <h3 class="pcname">Mac</h3>
+      <div class="line">Status <span id="sStatus" style="color:var(--dim)"></span></div>
+      <div class="line">Pairing code <input class="text" id="sCode" style="width:130px;text-align:center" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <p class="note">The pairing code is shown in the helper window on your <span class="pcname">Mac</span>.</p>
+    </div>
+  </div>
+</div>
+
+<div class="center" id="resetDlg" hidden>
+  <div class="dlg">
+    <h3>Start over?</h3>
+    <p>This replaces all your buttons.</p>
+    <button id="rRacing">Racing layout</button>
+    <button id="rEmpty">Empty screen</button>
+    <button id="rCancel" style="background:none;color:var(--dim)">Cancel</button>
+  </div>
+</div>
+
+<div class="center" id="start">
+  <div class="card">
+    <h1>Controller</h1>
+    <p id="startText">Hold the phone sideways like a steering wheel. Tilt to steer, press the pads to drive.</p>
+    <div id="codeBox" hidden>
+      <p style="margin-bottom:8px">Enter the pairing code shown on your <span class="pcname">Mac</span>:</p>
+      <input class="codein" id="codeIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a1b2c3">
+    </div>
+    <button class="primary" id="go">Start driving</button>
+    <p class="err" id="startErr"></p>
+  </div>
+</div>
+
+<div class="center" id="rotate">
+  <div class="card">
+    <h1>Turn your phone sideways</h1>
+    <p>The controller works in landscape.</p>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ================= Keys and defaults =================
+  // The helper fills in which computer it runs on, so key names match its keyboard.
+  const OS = document.documentElement.dataset.os;
+  const WIN = OS === "win";
+  const PC_NAME = WIN ? "PC" : OS === "mac" ? "Mac" : "computer";
+  document.querySelectorAll(".pcname").forEach(el => { el.textContent = PC_NAME; });
+  const KEY_GROUPS = [
+    ["Letters", "abcdefghijklmnopqrstuvwxyz".split("").map(k => [k, k.toUpperCase()])],
+    ["Numbers", "1234567890".split("").map(k => [k, k])],
+    ["Arrows", [["up", "↑"], ["down", "↓"], ["left", "←"], ["right", "→"]]],
+    ["Special", [["space", "Space"], ["return", WIN ? "Enter" : "Return"], ["escape", "Esc"], ["tab", "Tab"],
+                 ["backspace", WIN ? "Backspace" : "Delete"], ["shift", "Shift"], ["control", "Ctrl"],
+                 ["option", WIN ? "Alt" : "Option"], ["command", WIN ? "Win" : "Cmd"]]],
+    ["Symbols", ["-", "=", "[", "]", ";", "'", ",", ".", "/", "`", "\\"].map(k => [k, k])],
+    ["Function keys", Array.from({ length: 12 }, (_, i) => ["f" + (i + 1), "F" + (i + 1)])],
+  ];
+  const KEY_NAME = Object.fromEntries(KEY_GROUPS.flatMap(g => g[1]));
+  // A button's key can be a combo, stored as "control+shift+a".
+  const keyParts = k => String(k).split("+").filter(Boolean);
+  const keyName = k => keyParts(k).map(p => KEY_NAME[p] || p.toUpperCase()).join("+");
+  const MODS = ["control", "option", "shift", "command"];
+  const comboKey = ks => [...MODS.filter(m => ks.includes(m)), ...ks.filter(k => !MODS.includes(k))].join("+");
+  const COLORS = ["#34d399", "#f87171", "#38bdf8", "#fbbf24", "#a78bfa", "#f472b6", "#9ea8b8", "#f2f2f7"];
+  const uid = () => Math.random().toString(36).slice(2, 10);
+
+  const racingButtons = () => [
+    { label: "Handbrake", key: "space", x: .14, y: .24, w: .22, h: .30, color: 3 },
+    { label: "Brake", key: "s", x: .14, y: .70, w: .22, h: .50, color: 1 },
+    { label: "Nitro", key: "shift", x: .86, y: .24, w: .22, h: .30, color: 2 },
+    { label: "Gas", key: "w", x: .86, y: .70, w: .22, h: .50, color: 0 },
+    { label: "Camera", key: "c", x: .39, y: .86, w: .10, h: .18, color: 6 },
+    { label: "Reset", key: "r", x: .50, y: .86, w: .10, h: .18, color: 6 },
+    { label: "Pause", key: "escape", x: .61, y: .86, w: .10, h: .18, color: 6 },
+  ].map(b => ({ id: uid(), shape: "rounded", ...b }));
+  const DEFAULT_STEERING = { enabled: true, left: "a", right: "d", fullLock: 30, deadzone: 3, smoothing: 0.35, curve: 1, mode: "pwm", invert: false };
+
+  // ================= Saved state =================
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+  let layout = load("pc-layout", null);
+  if (!layout || !Array.isArray(layout.buttons)) layout = { buttons: racingButtons(), steering: { ...DEFAULT_STEERING } };
+  layout.steering = { ...DEFAULT_STEERING, ...(layout.steering || {}) };
+  const saveLayout = () => localStorage.setItem("pc-layout", JSON.stringify(layout));
+
+  let token = new URLSearchParams(location.search).get("k") || localStorage.getItem("pc-code") || "";
+  if (token) localStorage.setItem("pc-code", token);
+
+  // ================= Elements =================
+  const $ = id => document.getElementById(id);
+  const stage = $("stage"), surface = $("surface");
+  const GRID = 0.025, MINW = 0.06, MAXW = 0.9, MINH = 0.08, MAXH = 0.95;
+  let editing = false, selected = null, snap = true;
+  const els = new Map();   // button id -> element
+
+  // ================= Drawing buttons =================
+  function px(b) {
+    const W = stage.clientWidth, H = stage.clientHeight;
+    let w = b.w * W, h = b.h * H;
+    if (b.shape === "circle") w = h = Math.min(w, h);
+    return { cx: b.x * W, cy: b.y * H, w, h, W, H };
+  }
+  function place(el, b) {
+    const p = px(b), side = Math.min(p.w, p.h);
+    el.style.left = (p.cx - p.w / 2) + "px";
+    el.style.top = (p.cy - p.h / 2) + "px";
+    el.style.width = p.w + "px";
+    el.style.height = p.h + "px";
+    el.style.borderRadius = b.shape === "circle" ? "50%" : Math.min(22, side * 0.22) + "px";
+    el.style.fontSize = Math.min(30, Math.max(11, side * 0.2)) + "px";
+    el.style.setProperty("--c", COLORS[b.color % COLORS.length]);
+    el.querySelector(".lbl").textContent = b.label;
+    el.querySelector(".lbl").hidden = !b.label;
+    el.querySelector(".cap").textContent = keyName(b.key);
+  }
+  function render() {
+    stage.textContent = "";
+    els.clear();
+    for (const b of layout.buttons) {
+      const el = document.createElement("div");
+      el.className = "cbtn" + (b.id === selected ? " sel" : "") + (pressed.has(b.id) ? " on" : "");
+      el.dataset.id = b.id;
+      el.innerHTML = '<div><div class="lbl"></div><div class="cap"></div></div><div class="handle"></div>';
+      place(el, b);
+      stage.appendChild(el);
+      els.set(b.id, el);
+    }
+  }
+  const byId = id => layout.buttons.find(b => b.id === id);
+  window.addEventListener("resize", () => { render(); if (selected) showInspector(); });
+
+  // ================= Play mode: multi-touch =================
+  const fingers = new Map();   // touch id -> button id or null
+  const canVibrate = typeof navigator.vibrate === "function";
+  let vibrateOn = load("pc-vibrate", true);
+  let pressed = new Set();
+  function hit(x, y) {
+    for (let i = layout.buttons.length - 1; i >= 0; i--) {
+      const b = layout.buttons[i], p = px(b);
+      if (b.shape === "circle") {
+        if (Math.hypot(x - p.cx, y - p.cy) <= p.w / 2 + 6) return b.id;
+      } else if (Math.abs(x - p.cx) <= p.w / 2 + 4 && Math.abs(y - p.cy) <= p.h / 2 + 4) return b.id;
+    }
+    return null;
+  }
+  function updatePressed() {
+    const now = new Set([...fingers.values()].filter(Boolean));
+    if (now.size === pressed.size && [...now].every(id => pressed.has(id))) return;
+    const added = [...now].some(id => !pressed.has(id));
+    pressed = now;
+    if (added && canVibrate && vibrateOn) navigator.vibrate(12);
+    for (const [id, el] of els) el.classList.toggle("on", pressed.has(id));
+    sendNow();
+  }
+  const onTouch = e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (e.type === "touchend" || e.type === "touchcancel") fingers.delete(t.identifier);
+      else fingers.set(t.identifier, hit(t.clientX, t.clientY));   // sliding onto another button moves the press
+    }
+    updatePressed();
+  };
+  ["touchstart", "touchmove", "touchend", "touchcancel"].forEach(t => surface.addEventListener(t, onTouch, { passive: false }));
+  // Mouse, for trying it on a computer.
+  let mouseDown = false;
+  surface.addEventListener("mousedown", e => { mouseDown = true; fingers.set("m", hit(e.clientX, e.clientY)); updatePressed(); });
+  surface.addEventListener("mousemove", e => { if (mouseDown) { fingers.set("m", hit(e.clientX, e.clientY)); updatePressed(); } });
+  window.addEventListener("mouseup", () => { if (mouseDown) { mouseDown = false; fingers.delete("m"); updatePressed(); } });
+  document.addEventListener("contextmenu", e => e.preventDefault());
+  document.addEventListener("gesturestart", e => e.preventDefault());
+
+  // ================= Edit mode =================
+  const snapTo = v => snap ? Math.round(v / GRID) * GRID : v;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  let drag = null;
+
+  function setEditing(on) {
+    editing = on;
+    fingers.clear(); updatePressed();
+    stage.classList.toggle("editing", on);
+    surface.hidden = on;
+    $("playbar").hidden = on;
+    $("editbar").hidden = !on;
+    if (!on) select(null);
+    showToast(on);
+    sendNow();
+  }
+  let toastTimer = null;
+  function showToast(on) {
+    const t = $("toast");
+    clearTimeout(toastTimer);
+    t.hidden = !on; t.style.opacity = 1;
+    if (on) toastTimer = setTimeout(() => { t.style.opacity = 0; toastTimer = setTimeout(() => { t.hidden = true; }, 300); }, 5000);
+  }
+  function select(id) {
+    selected = id;
+    if (id) showToast(false);
+    for (const [bid, el] of els) el.classList.toggle("sel", bid === id);
+    if (id) showInspector(); else $("inspector").hidden = true;
+  }
+
+  stage.addEventListener("pointerdown", e => {
+    if (!editing) return;
+    const el = e.target.closest(".cbtn");
+    if (!el) { select(null); return; }
+    e.preventDefault();
+    const b = byId(el.dataset.id);
+    if (selected !== b.id) select(b.id);
+    drag = { mode: e.target.closest(".handle") ? "size" : "move", b, el,
+             sx: e.clientX, sy: e.clientY, start: { ...b }, moved: false };
+    try { stage.setPointerCapture(e.pointerId); } catch {}
+  });
+  stage.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+    drag.moved = true;
+    const { b, start } = drag, W = stage.clientWidth, H = stage.clientHeight;
+    if (drag.mode === "move") {
+      const p = px(start), hw = p.w / 2 / W, hh = p.h / 2 / H;
+      b.x = clamp(snapTo(start.x + dx / W), hw, 1 - hw);
+      b.y = clamp(snapTo(start.y + dy / H), hh, 1 - hh);
+    } else {
+      // Grow from the top-left corner, which stays put.
+      const left = start.x - start.w / 2, top = start.y - start.h / 2;
+      b.w = clamp(snapTo(start.w + dx / W), MINW, Math.min(MAXW, 1 - left));
+      b.h = clamp(snapTo(start.h + dy / H), MINH, Math.min(MAXH, 1 - top));
+      b.x = left + b.w / 2; b.y = top + b.h / 2;
+    }
+    place(drag.el, b);
+    if (drag.mode === "size") fillInspectorSizes(b);
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    const moved = drag.moved;
+    drag = null;
+    if (moved) { saveLayout(); showInspector(); }
+  };
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", endDrag);
+
+  $("editBtn").onclick = () => setEditing(true);
+  $("doneBtn").onclick = () => setEditing(false);
+  $("snapBtn").onclick = () => {
+    snap = !snap;
+    stage.classList.toggle("nosnap", !snap);
+    $("snapBtn").classList.toggle("off", !snap);
+    $("snapBtn").setAttribute("aria-pressed", snap);
+  };
+  $("addBtn").onclick = () => {
+    const n = layout.buttons.length;
+    const b = { id: uid(), label: "Button", key: "e", x: .5 + (n % 3) * .04, y: .45 + (n % 3) * .04,
+                w: .14, h: .24, color: n % COLORS.length, shape: "rounded" };
+    layout.buttons.push(b);
+    saveLayout(); render(); select(b.id);
+  };
+  $("resetBtn").onclick = () => { $("resetDlg").hidden = false; };
+  $("rCancel").onclick = () => { $("resetDlg").hidden = true; };
+  $("rRacing").onclick = () => { layout.buttons = racingButtons(); afterReset(); };
+  $("rEmpty").onclick = () => { layout.buttons = []; afterReset(); };
+  function afterReset() { $("resetDlg").hidden = true; select(null); saveLayout(); render(); }
+
+  // ================= Inspector =================
+  const insp = $("inspector");
+  COLORS.forEach((c, i) => {
+    const s = document.createElement("button");
+    s.className = "sw"; s.style.background = c; s.dataset.i = i; s.setAttribute("aria-label", "Color " + (i + 1));
+    s.onclick = () => edit(b => { b.color = i; });
+    $("iColors").appendChild(s);
+  });
+  function edit(change) {
+    const b = byId(selected);
+    if (!b) return;
+    change(b);
+    saveLayout();
+    const el = els.get(b.id);
+    if (el) place(el, b);
+    showInspector();
+  }
+  function fillInspectorSizes(b) {
+    $("iW").value = b.w; $("iWv").textContent = Math.round(b.w * 100) + "%";
+    $("iH").value = b.h; $("iHv").textContent = Math.round(b.h * 100) + "%";
+  }
+  function showInspector() {
+    const b = byId(selected);
+    if (!b) { insp.hidden = true; return; }
+    insp.hidden = false;
+    insp.className = b.x < 0.5 ? "right" : "left";   // stay out of the button's way
+    if (document.activeElement !== $("iName")) $("iName").value = b.label;
+    $("iKey").querySelector("b").textContent = keyName(b.key);
+    document.querySelectorAll("#iColors .sw").forEach(s => s.classList.toggle("sel", +s.dataset.i === b.color));
+    document.querySelectorAll("#iShape button").forEach(s => s.classList.toggle("sel", s.dataset.v === b.shape));
+    fillInspectorSizes(b);
+  }
+  $("iName").oninput = e => edit(b => { b.label = e.target.value; });
+  $("iKey").onclick = () => { const b = byId(selected); pickKey(b.key, k => edit(x => { x.key = k; }), true); };
+  document.querySelectorAll("#iShape button").forEach(s => s.onclick = () => edit(b => { b.shape = s.dataset.v; }));
+  $("iW").oninput = e => edit(b => { b.w = +e.target.value; b.x = clamp(b.x, b.w / 2, 1 - b.w / 2); });
+  $("iH").oninput = e => edit(b => { b.h = +e.target.value; b.y = clamp(b.y, b.h / 2, 1 - b.h / 2); });
+  $("iDup").onclick = () => {
+    const b = byId(selected);
+    const c = { ...b, id: uid(), x: Math.min(1 - b.w / 2, b.x + .05), y: Math.min(1 - b.h / 2, b.y + .05) };
+    layout.buttons.push(c); saveLayout(); render(); select(c.id);
+  };
+  $("iDel").onclick = () => {
+    layout.buttons = layout.buttons.filter(b => b.id !== selected);
+    saveLayout(); select(null); render();
+  };
+  $("closeInsp").onclick = () => select(null);
+
+  // ================= Key picker =================
+  let keyCallback = null, kpCurrent = "", kpCombo = false, kpChosen = [];
+  function pickKey(current, cb, allowCombo = false) {
+    keyCallback = cb;
+    kpCurrent = current;
+    kpChosen = keyParts(current).length > 1 ? keyParts(current) : [];
+    kpCombo = allowCombo && kpChosen.length > 1;
+    $("kpCombo").hidden = !allowCombo;
+    drawKeyPicker();
+    $("keypicker").hidden = false;
+    $("keypicker").scrollTop = 0;
+  }
+  function drawKeyPicker() {
+    $("kpTitle").textContent = !kpCombo ? "Pick a key" : kpChosen.length ? keyName(comboKey(kpChosen)) : "Pick keys";
+    $("kpDone").hidden = !kpCombo;
+    $("kpDone").disabled = !kpChosen.length;
+    $("kpChosen").hidden = !kpCombo;
+    $("kpChosen").querySelector("span").textContent = kpChosen.length ? keyName(comboKey(kpChosen)) : "Tap the keys to hold together, e.g. Ctrl and Shift";
+    $("kpChosen").querySelector("span").style.cssText = kpChosen.length ? "font:700 19px ui-monospace,Menlo,monospace;color:var(--green)" : "color:var(--dim)";
+    $("kpClear").hidden = !kpChosen.length;
+    for (const b of $("kpMode").children) b.classList.toggle("sel", (b.dataset.v === "combo") === kpCombo);
+    const body = $("kpBody");
+    body.textContent = "";
+    for (const [title, keys] of KEY_GROUPS) {
+      const h = document.createElement("div"); h.className = "group"; h.textContent = title; body.appendChild(h);
+      const grid = document.createElement("div"); grid.className = "keys" + (title === "Special" ? " wide" : "");
+      for (const [id, name] of keys) {
+        const k = document.createElement("button");
+        const on = kpCombo ? kpChosen.includes(id) : id === kpCurrent;
+        k.className = "key" + (on ? " cur" : "");
+        k.textContent = name;
+        k.onclick = () => {
+          if (!kpCombo) { $("keypicker").hidden = true; keyCallback && keyCallback(id); return; }
+          const i = kpChosen.indexOf(id);
+          if (i >= 0) kpChosen.splice(i, 1); else if (kpChosen.length < 4) kpChosen.push(id);
+          drawKeyPicker();
+        };
+        grid.appendChild(k);
+      }
+      body.appendChild(grid);
+    }
+  }
+  for (const b of $("kpMode").children) b.onclick = () => { kpCombo = b.dataset.v === "combo"; drawKeyPicker(); };
+  $("kpClear").onclick = () => { kpChosen = []; drawKeyPicker(); };
+  $("kpDone").onclick = () => {
+    if (!kpChosen.length) return;
+    $("keypicker").hidden = true;
+    keyCallback && keyCallback(comboKey(kpChosen));
+  };
+  $("kpCancel").onclick = () => { $("keypicker").hidden = true; };
+
+  // ================= Steering settings =================
+  const st = () => layout.steering;
+  // Sensitivity 1–10 is a friendlier face on "degrees of tilt for a full turn".
+  const levelToLock = l => Math.round(64 - 5 * l), lockToLevel = d => (64 - d) / 5;
+  const PRESETS = {
+    relaxed:  { fullLock: 45, deadzone: 4,   smoothing: 0.5,  curve: 1.8 },
+    balanced: { fullLock: 30, deadzone: 3,   smoothing: 0.35, curve: 1 },
+    twitchy:  { fullLock: 18, deadzone: 1.5, smoothing: 0.15, curve: 0.6 },
+  };
+  const CURVE_NOTES = {
+    "1.8": "Small tilts make small turns, so it's easy to hold a straight line.",
+    "1": "Steering grows evenly with tilt.",
+    "0.6": "Even a small tilt turns hard. Good for tight corners.",
+  };
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  const settingsOpen = () => !$("settings").hidden;
+
+  // Dial geometry: 0° points straight up, positive is clockwise.
+  const polar = (r, deg) => { const a = deg * Math.PI / 180; return [120 + r * Math.sin(a), 120 - r * Math.cos(a)]; };
+  const arc = (r, a0, a1) => {
+    const [x0, y0] = polar(r, a0), [x1, y1] = polar(r, a1);
+    return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  };
+  function drawDial() {
+    const s = st(), R = 110;
+    $("dZone").setAttribute("d", arc(R, -s.fullLock, s.fullLock));
+    $("dDead").setAttribute("d", s.deadzone > 0 ? arc(R, -s.deadzone, s.deadzone) : "");
+    for (const [id, a] of [["dTickL", -s.fullLock], ["dTickR", s.fullLock]]) {
+      const [x0, y0] = polar(R - 9, a), [x1, y1] = polar(R + 9, a), t = $(id);
+      t.setAttribute("x1", x0); t.setAttribute("y1", y0); t.setAttribute("x2", x1); t.setAttribute("y2", y1);
+    }
+  }
+
+  function fillSettings() {
+    const s = st();
+    $("sens").value = lockToLevel(s.fullLock);
+    $("sensO").textContent = `Full turn at ${s.fullLock}° tilt`;
+    document.querySelectorAll("#curve button").forEach(b => b.classList.toggle("sel", near(+b.dataset.v, s.curve)));
+    const cn = Object.keys(CURVE_NOTES).find(k => near(+k, s.curve));
+    $("curveNote").textContent = cn ? CURVE_NOTES[cn] : "";
+    $("dead").value = s.deadzone; $("deadO").textContent = s.deadzone + "°";
+    $("smooth").value = s.smoothing; $("smoothO").textContent = Math.round(s.smoothing * 100) + "%";
+    document.querySelectorAll("#presets button").forEach(b => {
+      const p = PRESETS[b.dataset.p];
+      b.classList.toggle("sel", Object.keys(p).every(k => near(p[k], s[k])));
+    });
+    $("sEnabled").checked = s.enabled; $("sInvert").checked = s.invert;
+    $("vibLine").hidden = !canVibrate; $("sVibrate").checked = vibrateOn;
+    $("sLeft").querySelector("b").textContent = keyName(s.left);
+    $("sRight").querySelector("b").textContent = keyName(s.right);
+    document.querySelectorAll("#sMode button").forEach(b => b.classList.toggle("sel", b.dataset.v === s.mode));
+    if (document.activeElement !== $("sCode")) $("sCode").value = token;
+    $("meter").hidden = $("centerBtn").hidden = !s.enabled;
+    drawDial();
+  }
+  const setS = (k, v) => { st()[k] = v; saveLayout(); fillSettings(); };
+  $("sens").oninput = e => setS("fullLock", levelToLock(+e.target.value));
+  $("dead").oninput = e => setS("deadzone", +e.target.value);
+  $("smooth").oninput = e => setS("smoothing", +e.target.value);
+  document.querySelectorAll("#curve button").forEach(b => b.onclick = () => setS("curve", +b.dataset.v));
+  document.querySelectorAll("#presets button").forEach(b => b.onclick = () => {
+    Object.assign(st(), PRESETS[b.dataset.p]); saveLayout(); fillSettings();
+  });
+  $("sEnabled").onchange = e => setS("enabled", e.target.checked);
+  $("sInvert").onchange = e => setS("invert", e.target.checked);
+  $("sVibrate").onchange = e => { vibrateOn = e.target.checked; localStorage.setItem("pc-vibrate", JSON.stringify(vibrateOn)); };
+  document.querySelectorAll("#sMode button").forEach(b => b.onclick = () => setS("mode", b.dataset.v));
+  $("sLeft").onclick = () => pickKey(st().left, k => setS("left", k));
+  $("sRight").onclick = () => pickKey(st().right, k => setS("right", k));
+  $("sCode").onchange = e => {
+    token = e.target.value.trim().toLowerCase();
+    localStorage.setItem("pc-code", token);
+    wrongCode = false; useHttp = false; wsEverOpened = false;
+    if (ws) ws.close(); else connect();
+  };
+  const openSettings = () => { fillSettings(); $("settings").hidden = false; $("settings").scrollTop = 0; sendNow(); };
+  $("gearBtn").onclick = openSettings;
+  $("steerBtn").onclick = openSettings;
+  $("meter").onclick = openSettings;
+  $("setDone").onclick = () => { $("settings").hidden = true; previewAngle = null; };
+
+  // ================= Tilt steering =================
+  let center = null, rawAngle = null, smoothSteer = 0, steer = 0, previewAngle = null;
+  const wrap = a => ((a + 540) % 360) - 180;
+  window.addEventListener("devicemotion", e => {
+    const g = e.accelerationIncludingGravity;
+    if (!g || g.x == null || Math.hypot(g.x, g.y) < 3) return;   // too flat to read a wheel angle
+    rawAngle = Math.atan2(g.y, g.x) * 180 / Math.PI;
+    if (center === null) center = rawAngle;
+  });
+  // How far the phone is turned from straight ahead, in degrees (right is positive).
+  function tiltAngle() {
+    if (previewAngle !== null && settingsOpen()) return previewAngle;   // dragging the preview wheel
+    if (rawAngle === null || center === null) return null;
+    const rel = wrap(rawAngle - center);
+    return st().invert ? -rel : rel;
+  }
+  function computeSteer() {
+    const s = st(), rel = tiltAngle();
+    if (!s.enabled || rel === null) { smoothSteer = 0; return 0; }
+    const a = Math.abs(rel), dz = s.deadzone, max = Math.max(s.fullLock, dz + 1);
+    const amount = a <= dz ? 0 : Math.min(1, (a - dz) / (max - dz));
+    const target = Math.sign(rel) * Math.pow(amount, s.curve || 1);
+    smoothSteer += (target - smoothSteer) * (1 - s.smoothing);
+    if (Math.abs(smoothSteer) < 0.01) smoothSteer = 0;
+    return smoothSteer;
+  }
+  const recenter = () => { if (rawAngle !== null) center = rawAngle; smoothSteer = 0; };
+  $("centerBtn").onclick = recenter;
+  $("recenter").onclick = recenter;
+
+  // Live preview on the steering screen. Without a motion sensor (a computer), drag the wheel.
+  function drawPreview() {
+    const rel = tiltAngle(), s = st();
+    $("wheelG").setAttribute("transform", `rotate(${clamp(rel ?? 0, -160, 160).toFixed(1)} 120 124)`);
+    $("dial").classList.toggle("full", Math.abs(steer) >= 0.99);
+    const pct = Math.round(Math.abs(steer) * 100);
+    $("readout").textContent = !s.enabled ? "Tilt steering is off" : pct === 0 ? "Straight" : `${steer < 0 ? "Left" : "Right"} ${pct}%`;
+    const f = $("outFill"), w = Math.abs(steer) * 50;
+    f.style.width = w + "%"; f.style.left = steer >= 0 ? "50%" : (50 - w) + "%";
+    $("dialHint").textContent = rawAngle === null
+      ? "Drag the wheel to try your settings."
+      : "Tilt the phone to try it. The game ignores you while this screen is open.";
+  }
+  const dial = $("dial");
+  const dialAngle = e => {
+    const r = dial.getBoundingClientRect();
+    return Math.atan2(e.clientX - (r.left + r.width / 2), -(e.clientY - (r.top + r.height / 2))) * 180 / Math.PI;
+  };
+  let dialGrab = null;
+  dial.addEventListener("pointerdown", e => {
+    dialGrab = dialAngle(e) - (previewAngle ?? 0);
+    try { dial.setPointerCapture(e.pointerId); } catch {}
+  });
+  dial.addEventListener("pointermove", e => { if (dialGrab !== null) previewAngle = clamp(wrap(dialAngle(e) - dialGrab), -160, 160); });
+  const dialUp = () => { dialGrab = null; previewAngle = null; };
+  dial.addEventListener("pointerup", dialUp);
+  dial.addEventListener("pointercancel", dialUp);
+
+  // ================= Connection to the Mac =================
+  const clientId = uid();
+  let ws = null, wsEverOpened = false, useHttp = false, wrongCode = false, latency = null, lastOk = 0;
+  let seq = 0, lastSig = "", lastSentAt = 0, httpBusy = false, httpPending = null, paused = false;
+
+  function connect() {
+    if (useHttp || !token) return;
+    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?k=${encodeURIComponent(token)}`);
+    ws.onopen = () => { wsEverOpened = true; wrongCode = false; lastOk = performance.now(); sendNow(); };
+    ws.onmessage = ev => {
+      lastOk = performance.now();
+      const m = JSON.parse(ev.data);
+      if (m.t === "p") { const d = performance.now() - m.id; latency = latency == null ? d : latency * .7 + d * .3; }
+    };
+    ws.onclose = () => {
+      ws = null;
+      if (!wsEverOpened) { useHttp = true; return; }   // wss refused or wrong code: HTTPS posts will tell which
+      setTimeout(connect, 800);
+    };
+  }
+  function buildState() {
+    const live = !editing && !paused && !settingsOpen();
+    const keys = live ? [...new Set(layout.buttons.filter(b => pressed.has(b.id)).flatMap(b => keyParts(b.key)))].sort() : [];
+    const s = st();
+    return { t: "st", c: clientId, v: live && s.enabled ? +steer.toFixed(3) : 0, L: s.left, R: s.right, m: s.mode, k: keys };
+  }
+  function transmit(state) {
+    if (!token) return;
+    state.n = ++seq;
+    const body = JSON.stringify(state);
+    if (!useHttp) { if (ws && ws.readyState === 1) ws.send(body); return; }
+    if (httpBusy) { httpPending = state; return; }
+    httpBusy = true;
+    const t0 = performance.now();
+    fetch(`/in?k=${encodeURIComponent(token)}`, { method: "POST", body, cache: "no-store" })
+      .then(r => {
+        if (r.status === 403) { wrongCode = true; return; }
+        if (r.ok) { wrongCode = false; lastOk = performance.now(); const d = lastOk - t0; latency = latency == null ? d : latency * .8 + d * .2; }
+      })
+      .catch(() => {})
+      .finally(() => { httpBusy = false; if (httpPending) { const p = httpPending; httpPending = null; transmit(p); } });
+  }
+  function sendNow() {
+    const s = buildState();
+    lastSig = JSON.stringify([s.k, s.v, s.L, s.R, s.m]); lastSentAt = performance.now();
+    transmit(s);
+  }
+  function setStatus() {
+    const ok = performance.now() - lastOk < 1500;
+    $("dot").className = "dot" + (wrongCode ? " bad" : ok ? " ok" : "");
+    $("statusText").textContent = wrongCode ? "Wrong code" : !token ? "No pairing code"
+      : ok ? (latency != null ? Math.round(latency) + " ms" : "Connected") : "Connecting";
+    $("sStatus").textContent = wrongCode ? "Wrong pairing code" : ok ? "Connected" + (useHttp ? " (backup mode)" : "") : "Not connected";
+  }
+  function tick() {
+    steer = computeSteer();
+    const fill = $("fill"), pct = Math.abs(steer) * 50;
+    fill.style.width = pct + "%";
+    fill.style.left = steer >= 0 ? "50%" : (50 - pct) + "%";
+    fill.style.background = Math.abs(steer) >= .95 ? "var(--signal)" : "#fff";
+    if (settingsOpen()) drawPreview();
+    const s = buildState(), sig = JSON.stringify([s.k, s.v, s.L, s.R, s.m]), now = performance.now();
+    if (sig !== lastSig || now - lastSentAt > 100) { lastSig = sig; lastSentAt = now; transmit(s); }   // changes + heartbeat
+    setStatus();
+  }
+  setInterval(() => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: "p", id: performance.now() })); }, 1000);
+
+  // ================= Start & lifecycle =================
+  const keepAwake = async () => { try { await navigator.wakeLock?.request("screen"); } catch {} };
+  const standalone = matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone;
+  const canFullscreen = !!document.fullscreenEnabled && !standalone;
+  async function goFullscreen() {
+    if (!canFullscreen || document.fullscreenElement) return;
+    try { await document.documentElement.requestFullscreen({ navigationUI: "hide" }); } catch { return; }
+    try { await screen.orientation?.lock?.("landscape"); } catch {}
+  }
+  const syncFsBtn = () => { $("fsBtn").hidden = !canFullscreen || !!document.fullscreenElement; };
+  document.addEventListener("fullscreenchange", syncFsBtn);
+  $("fsBtn").onclick = goFullscreen;
+  document.addEventListener("visibilitychange", () => {
+    paused = document.hidden;
+    if (paused) { fingers.clear(); updatePressed(); sendNow(); }
+    else { keepAwake(); center = null; }
+  });
+
+  if (!token) $("codeBox").hidden = false;
+  $("go").addEventListener("click", async () => {
+    const err = $("startErr");
+    if (!token) {
+      const c = $("codeIn").value.trim().toLowerCase();
+      if (c.length < 4) { err.textContent = `Type the pairing code from the helper window on your ${PC_NAME}.`; return; }
+      token = c; localStorage.setItem("pc-code", token);
+    }
+    try {
+      if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+        await DeviceMotionEvent.requestPermission();
+      }
+    } catch {}
+    keepAwake();
+    goFullscreen();   // must happen inside this tap
+    syncFsBtn();
+    $("start").hidden = true;
+    connect();
+    setInterval(tick, 16);
+  });
+
+  render();
+  fillSettings();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phone Controller promo (composition)</title>
+<!--
+  The promo video, as a page. render.mjs opens it at 1080x1920, calls window.seek(t) for every
+  frame and pipes screenshots to ffmpeg. Open it in a browser and add #t=12.5 to look at one moment.
+  Screen footage comes from captures/ (real controller page, dry-run helper).
+-->
+<style>
+  :root {
+    --bg: #10131a; --panel: #1a1e27; --panel-2: #252a35; --line: #313744;
+    --text: #edf0f5; --dim: #8e97a8; --signal: #ffb020;
+    --green: #34d399; --red: #f87171; --blue: #38bdf8; --amber: #fbbf24; --violet: #a78bfa;
+    --round: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: var(--bg); color: var(--text);
+               font-family: -apple-system, system-ui, sans-serif; }
+  #glow { position: absolute; inset: 0;
+          background: radial-gradient(900px 700px at 50% 42%, rgba(255,176,32,.13), transparent 70%),
+                      radial-gradient(700px 500px at 50% 100%, rgba(56,189,248,.06), transparent 70%); }
+  .abs { position: absolute; left: 0; top: 0; }
+
+  /* Captions */
+  .cap { position: absolute; left: 60px; right: 60px; top: 170px; text-align: center; opacity: 0; }
+  .cap h1 { margin: 0; font: 800 98px/1.02 var(--round); letter-spacing: -.02em; }
+  .cap h1 em { font-style: normal; color: var(--signal); }
+  .cap p { margin: 26px 0 0; font: 600 42px/1.25 var(--round); color: var(--dim); }
+
+  /* Phones */
+  .phone { position: absolute; left: 0; top: 0; width: 984px; height: 476px; margin: -238px 0 0 -492px;
+           border-radius: 66px; background: linear-gradient(145deg, #3a3f4a, #15181e 40%, #262a33);
+           padding: 22px; box-shadow: 0 40px 90px rgba(0,0,0,.6), 0 0 0 2px #4a505c inset, 0 0 120px -30px rgba(255,176,32,.35);
+           will-change: transform; }
+  .phone .screen { position: relative; width: 940px; height: 432px; border-radius: 46px; overflow: hidden; background: #000; }
+  .phone img { width: 100%; height: 100%; display: block; }
+  .phone .island { position: absolute; left: 7px; top: 50%; width: 9px; height: 64px; margin-top: -32px; border-radius: 9px; background: #05070a; }
+  .phone.android { border-radius: 40px; background: linear-gradient(145deg, #2f3540, #12151a 45%, #20242c); }
+  .phone.android .screen { border-radius: 26px; }
+  .phone.android .island { width: 12px; height: 12px; margin-top: -6px; left: 5px; border-radius: 50%; }
+  .tag { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 26px); white-space: nowrap;
+         font: 700 46px var(--round); color: var(--dim); }
+  .thumb { position: absolute; width: 96px; height: 96px; margin: -48px 0 0 -48px; border-radius: 50%;
+           background: radial-gradient(circle, rgba(255,255,255,.55), rgba(255,255,255,.12) 60%, transparent 70%);
+           border: 3px solid rgba(255,255,255,.7); opacity: 0; }
+
+  /* Laptop + keys */
+  #laptop { position: absolute; left: 0; top: 0; width: 640px; height: 430px; margin: -215px 0 0 -320px; }
+  #keys { position: absolute; left: 0; right: 0; top: 1690px; display: flex; justify-content: center; gap: 16px; }
+  .key { min-width: 104px; height: 104px; padding: 0 22px; border-radius: 20px; display: grid; place-items: center;
+         font: 700 40px var(--mono); color: #c7cedb; background: #1d212a; border: 2px solid #343a47;
+         box-shadow: 0 8px 0 #0b0d12; }
+  #keysLabel { position: absolute; left: 0; right: 0; top: 1626px; text-align: center; font: 600 30px var(--round); color: var(--dim); }
+
+  /* Chips */
+  .chips { position: absolute; left: 40px; right: 40px; display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+  .chip { padding: 20px 34px; border-radius: 99px; background: var(--panel); border: 2px solid var(--line);
+          font: 700 38px var(--round); color: var(--dim); white-space: nowrap; }
+  .chip.on { color: #fff; border-color: var(--signal); background: color-mix(in srgb, var(--signal) 22%, var(--panel)); }
+  .chip .k { font-family: var(--mono); }
+
+  /* Wi-Fi beat */
+  #wifi { position: absolute; left: 540px; top: 1085px; width: 0; height: 0; }
+  #wifi svg { position: absolute; left: -130px; top: -110px; }
+  #pair { position: absolute; left: 0; right: 0; top: 1700px; display: flex; justify-content: center; gap: 18px; }
+
+  /* End card */
+  #end { position: absolute; inset: 0; text-align: center; opacity: 0; }
+  #end img { width: 230px; height: 230px; border-radius: 52px; margin-top: 560px; box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 120px -10px rgba(255,176,32,.45); }
+  #end h1 { margin: 56px 0 0; font: 800 112px/1 var(--round); letter-spacing: -.02em; }
+  #end h2 { margin: 30px 0 0; font: 700 50px/1.2 var(--round); color: var(--signal); }
+  #end .fine { position: absolute; left: 70px; right: 70px; bottom: 120px; font: 500 30px/1.45 -apple-system, system-ui, sans-serif; color: var(--dim); }
+</style>
+</head>
+<body>
+<div id="glow"></div>
+
+<div class="cap" id="c1"><h1>Your phone is<br><em>the wheel.</em></h1></div>
+<div class="cap" id="c2"><h1><em>Tilt</em> to drive.</h1><p>A small tilt turns a little.</p></div>
+<div class="cap" id="c3"><h1>Gas, brake, nitro<br><em>under your thumbs.</em></h1></div>
+<div class="cap" id="c4"><h1>Tune it <em>by feel.</em></h1><p>Presets, sensitivity, live wheel preview.</p></div>
+<div class="cap" id="c5"><h1>Make it <em>yours.</em></h1><p>Add, move, resize. Any key or combo.</p></div>
+<div class="cap" id="c6"><h1>Works with<br><em>what you have.</em></h1><p>Just a web page. Optional iPhone app.</p></div>
+<div class="cap" id="c7"><h1>Stays on<br><em>your Wi-Fi.</em></h1><p>Pairing code. No account.</p></div>
+
+<svg id="laptop" viewBox="0 0 640 430">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2233"/><stop offset="1" stop-color="#2a2236"/></linearGradient>
+    <clipPath id="scr"><rect x="62" y="22" width="516" height="306" rx="10"/></clipPath>
+  </defs>
+  <rect x="48" y="8" width="544" height="334" rx="24" fill="#252a35" stroke="#3a4150" stroke-width="3"/>
+  <g clip-path="url(#scr)">
+    <rect x="62" y="22" width="516" height="306" fill="url(#sky)"/>
+    <circle cx="470" cy="80" r="26" fill="#ffb020" opacity=".25"/>
+    <path id="hills" fill="#1a1f2b"/>
+    <path id="road" fill="#3a4150"/>
+    <path id="edgeL" stroke="#8e97a8" stroke-width="3" fill="none"/>
+    <path id="edgeR" stroke="#8e97a8" stroke-width="3" fill="none"/>
+    <path id="dash" stroke="#ffb020" stroke-width="5" fill="none" stroke-dasharray="26 26"/>
+    <g id="car"><rect x="-38" y="-20" width="76" height="34" rx="10" fill="#f87171"/><rect x="-28" y="-34" width="56" height="20" rx="8" fill="#c65a5a"/>
+      <rect x="-34" y="10" width="14" height="10" rx="3" fill="#111"/><rect x="20" y="10" width="14" height="10" rx="3" fill="#111"/></g>
+  </g>
+  <path d="M0 352 h640 l-26 52 q-6 14 -22 14 H48 q-16 0 -22 -14 Z" fill="#2b303b" stroke="#3a4150" stroke-width="3"/>
+  <rect x="270" y="352" width="100" height="10" rx="5" fill="#1a1e27"/>
+</svg>
+
+<div id="keysLabel">Your computer gets ordinary key presses</div>
+<div id="keys">
+  <div class="key" data-k="w">W</div><div class="key" data-k="a">A</div><div class="key" data-k="s">S</div>
+  <div class="key" data-k="d">D</div><div class="key" data-k="shift">Shift</div>
+</div>
+
+<div class="phone" id="p1"><div class="screen"><img id="s1"><div class="thumb" id="th1"></div><div class="thumb" id="th2"></div><div class="thumb" id="th3"></div></div><div class="island"></div><div class="tag" id="t1">iPhone</div></div>
+<div class="phone android" id="p2"><div class="screen"><img id="s2"></div><div class="island"></div><div class="tag">Android</div></div>
+
+<div class="chips" id="ch4" style="top:1300px">
+  <div class="chip" data-f="0">Relaxed</div><div class="chip" data-f="45">Balanced</div><div class="chip" data-f="90">Twitchy</div>
+  <div class="chip" data-f="110">Sensitivity</div>
+</div>
+<div class="chips" id="ch5" style="top:1300px">
+  <div class="chip" data-a="10" data-b="18">+ Add</div><div class="chip" data-a="18" data-b="48">Move</div>
+  <div class="chip" data-a="48" data-b="80">Resize</div><div class="chip" data-a="80" data-b="100">Color &amp; name</div>
+  <div class="chip" data-a="100" data-b="999"><span class="k">Ctrl + Shift</span></div>
+</div>
+<div class="chips" id="ch6" style="top:1560px">
+  <div class="chip on">iPhone</div><div class="chip on">Android</div><div class="chip" style="border:0;background:none;padding:20px 4px">+</div>
+  <div class="chip on">Mac</div><div class="chip on">Windows</div>
+</div>
+
+<div id="wifi"><svg width="260" height="220" viewBox="0 0 260 220">
+  <path id="w3" d="M20 110 a 140 140 0 0 1 220 0" stroke="#ffb020" stroke-width="16" fill="none" stroke-linecap="round"/>
+  <path id="w2" d="M60 145 a 90 90 0 0 1 140 0" stroke="#ffb020" stroke-width="16" fill="none" stroke-linecap="round"/>
+  <path id="w1" d="M100 180 a 38 38 0 0 1 60 0" stroke="#ffb020" stroke-width="16" fill="none" stroke-linecap="round"/>
+  <circle cx="130" cy="205" r="11" fill="#ffb020"/>
+</svg></div>
+<div id="pair">
+  <div class="chip on">🔒 Pairing code</div><div class="chip on">No account</div><div class="chip on">No cloud</div>
+</div>
+
+<div id="end">
+  <img src="../icon.png" alt="">
+  <h1>Phone Controller</h1>
+  <h2>The steering wheel<br>you already own.</h2>
+  <div class="fine">Runs a small helper on your Mac or PC, on the same Wi-Fi.<br>Games see key presses: smooth steering, not true analog.<br>For computer games, not consoles.</div>
+</div>
+
+<script>
+// ---------- timing helpers ----------
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const ease = t => { t = clamp(t, 0, 1); return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+const back = t => { t = clamp(t, 0, 1); const c = 1.5; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const ramp = (t, a, b) => clamp((t - a) / (b - a), 0, 1);           // 0 before a, 1 after b
+const win = (t, a, b, fin = .35, fout = .3) => Math.min(ramp(t, a, a + fin), 1 - ramp(t, b - fout, b));
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(4, "0");
+
+// Tilt curves used while capturing (capture.mjs); the phone graphic turns with the same numbers.
+const tiltA = f => 24 * Math.sin(2 * Math.PI * f / 90) * Math.min(1, f / 15);
+const tiltB = f => 5 * Math.sin(2 * Math.PI * f / 60);
+const tiltC = f => 22 * Math.sin(2 * Math.PI * f / 75);
+const steerAmt = deg => { const a = Math.abs(deg); return a <= 3 ? 0 : Math.min(1, (a - 3) / 27); };   // Balanced preset
+
+// Beats (seconds)
+const B = { b1: 0, b2: 3.5, b3: 8, b4: 12, b5: 17, b6: 22, b7: 25.5, b8: 28, end: 31 };
+const CAPS = [["c1", 0.9, B.b2], ["c2", B.b2, B.b3], ["c3", B.b3, B.b4], ["c4", B.b4, B.b5], ["c5", B.b5, B.b6], ["c6", B.b6, B.b7], ["c7", B.b7, B.b8]];
+
+const setImg = (img, src) => { if (img.getAttribute("src") === src) return null; img.src = src; return img.decode().catch(() => {}); };
+const place = (el, x, y, rot = 0, s = 1, op = 1) => { el.style.transform = `translate(${x}px, ${y}px) rotate(${rot}deg) scale(${s})`; el.style.opacity = op; };
+
+function road(steer, t) {
+  // Vanishing point slides with steering; dashes scroll toward the viewer.
+  const vx = 320 + steer * 150, hy = 150, bl = 90, br = 550, by = 330;
+  $("hills").setAttribute("d", `M62 ${hy} Q 180 ${hy - 50} 300 ${hy} T 578 ${hy - 10} V 330 H 62 Z`);
+  $("road").setAttribute("d", `M${vx - 8} ${hy} L${vx + 8} ${hy} L${br} ${by} L${bl} ${by} Z`);
+  $("edgeL").setAttribute("d", `M${vx - 8} ${hy} Q ${lerp(vx, bl, .5) - steer * 40} ${lerp(hy, by, .55)} ${bl} ${by}`);
+  $("edgeR").setAttribute("d", `M${vx + 8} ${hy} Q ${lerp(vx, br, .5) - steer * 40} ${lerp(hy, by, .55)} ${br} ${by}`);
+  $("dash").setAttribute("d", `M${vx} ${hy} Q ${lerp(vx, 320, .5) - steer * 30} ${lerp(hy, by, .55)} 320 ${by + 10}`);
+  $("dash").setAttribute("stroke-dashoffset", (-t * 160).toFixed(1));
+  $("car").setAttribute("transform", `translate(${320 + steer * 30} 296) rotate(${steer * 10})`);
+}
+
+function keys(on) {   // on: {w: 0..1, ...}
+  document.querySelectorAll("#keys .key").forEach(k => {
+    const v = on[k.dataset.k] || 0;
+    const c = { w: "52,211,153", a: "255,176,32", d: "255,176,32", s: "248,113,113", shift: "56,189,248" }[k.dataset.k];
+    k.style.background = v ? `rgba(${c},${.18 + .5 * v})` : "#1d212a";
+    k.style.borderColor = v ? `rgb(${c})` : "#343a47";
+    k.style.color = v ? "#fff" : "#c7cedb";
+    k.style.boxShadow = v ? `0 4px 0 #0b0d12, 0 0 ${30 * v}px rgba(${c},.7)` : "0 8px 0 #0b0d12";
+    k.style.transform = v ? `translateY(${4 * Math.min(1, v * 2)}px)` : "";
+  });
+}
+
+window.seek = async function (t) {
+  const loads = [];
+  const p1 = $("p1"), p2 = $("p2"), s1 = $("s1"), s2 = $("s2");
+
+  // Captions
+  for (const [id, a, b] of CAPS) {
+    const o = win(t, a, b), el = $(id);
+    el.style.opacity = o;
+    el.style.transform = `translateY(${(1 - ease(ramp(t, a, a + .45))) * 40}px)`;
+  }
+
+  // ---------- main phone ----------
+  let x = 540, y = 840, rot = 0, sc = 1, op = 1, src = "captures/tilt/0000.jpg";
+  let thumbs = [];
+  if (t < B.b2) {                                   // 1: slides in upright, turns sideways
+    y = lerp(2400, 900, ease(ramp(t, 0, .9)));
+    rot = lerp(90, 0, ease(ramp(t, 1.2, 2.3)));
+    sc = lerp(.8, .92, ease(ramp(t, 1.2, 2.3)));
+    y = lerp(y, 840, ease(ramp(t, 1.2, 2.3)));
+    s1.style.filter = `brightness(${lerp(.35, 1, ramp(t, 1.6, 2.6))})`;
+  } else if (t < B.b3) {                            // 2: tilt
+    const f = clamp(Math.round((t - B.b2) * 30), 0, 134);
+    src = `captures/tilt/${pad(f)}.jpg`; rot = tiltA(f); sc = .92; s1.style.filter = "";
+  } else if (t < B.b4) {                            // 3: pads
+    const f = clamp(Math.round((t - B.b3) * 30), 0, 119);
+    src = `captures/pads/${pad(f)}.jpg`; rot = tiltB(f); sc = .92;
+    thumbs = [[f >= 8 && f < 84, .86, .72], [f >= 40 && f < 70, .86, .25], [f >= 92 && f < 112, .14, .72]];
+  } else if (t < B.b5) {                            // 4: steering screen
+    const f = clamp(Math.round((t - B.b4) * 30), 0, 149);
+    src = `captures/steer/${pad(f)}.jpg`; rot = tiltC(f) * .55 * ease(ramp(t, B.b4, B.b4 + .6)); sc = lerp(.92, .97, ease(ramp(t, B.b4, B.b4 + .6)));
+    y = lerp(840, 900, ease(ramp(t, B.b4, B.b4 + .6)));
+  } else if (t < B.b6) {                            // 5: layout editor
+    const f = clamp(Math.round((t - B.b5) * 33), 0, 164);
+    src = `captures/edit/${pad(f)}.jpg`; y = 900; sc = .97;
+  } else if (t < B.b7) {                            // 6: two phones
+    const k = ease(ramp(t, B.b6, B.b6 + .7));
+    src = "captures/tilt/0000.jpg"; x = 540; y = lerp(900, 720, k); sc = lerp(.97, .74, k);
+  } else if (t < B.b8) {                            // 7: Wi-Fi
+    const k = ease(ramp(t, B.b7, B.b7 + .6));
+    src = "captures/pads/0050.jpg"; y = lerp(720, 760, k); sc = .74;
+  } else {                                          // 8: end card
+    const k = ease(ramp(t, B.b8, B.b8 + .5));
+    src = "captures/pads/0050.jpg"; y = lerp(760, 640, k); sc = lerp(.74, .5, k); op = 1 - k;
+  }
+  loads.push(setImg(s1, src));
+  place(p1, x, y, rot, sc, op);
+  $("t1").style.opacity = win(t, B.b6 + .3, B.b7);
+  ["th1", "th2", "th3"].forEach((id, i) => {
+    const th = thumbs[i], el = $(id);
+    el.style.opacity = th && th[0] ? .9 : 0;
+    if (th) { el.style.left = th[1] * 100 + "%"; el.style.top = th[2] * 100 + "%"; }
+  });
+
+  // ---------- second phone (Android) ----------
+  const a2 = ramp(t, B.b6 + .15, B.b6 + .85), o2 = win(t, B.b6 + .15, B.b7 + .3, .5, .4);
+  loads.push(setImg(s2, "captures/pads/0050.jpg"));
+  place(p2, 540, lerp(2300, 1180, back(a2)) + ramp(t, B.b7 - .1, B.b7 + .3) * 900, 0, .74, o2);
+  p2.style.display = o2 > 0 ? "" : "none";
+
+  // ---------- laptop, road and keys ----------
+  let steer = 0, kon = {};
+  if (t >= B.b2 && t < B.b3) {
+    const d = tiltA(clamp(Math.round((t - B.b2) * 30), 0, 134)); steer = Math.sign(d) * steerAmt(d);
+    kon = { [d > 0 ? "d" : "a"]: steerAmt(d) };
+  } else if (t >= B.b3 && t < B.b4) {
+    const f = clamp(Math.round((t - B.b3) * 30), 0, 119), d = tiltB(f); steer = Math.sign(d) * steerAmt(d);
+    if (f >= 8 && f < 84) kon.w = 1; if (f >= 40 && f < 70) kon.shift = 1; if (f >= 92 && f < 112) kon.s = 1;
+    if (steerAmt(d)) kon[d > 0 ? "d" : "a"] = steerAmt(d);
+  }
+  road(steer, t);
+  keys(kon);
+  const lapO = Math.max(win(t, B.b2 - .2, B.b4, .6, .4), win(t, B.b7 + .1, B.b8 + .2, .5, .4));
+  const lapY = t < B.b6 ? lerp(1700, 1385, ease(ramp(t, B.b2 - .2, B.b2 + .5))) : lerp(1700, 1360, ease(ramp(t, B.b7 + .1, B.b7 + .7)));
+  $("laptop").style.transform = `translate(540px, ${lapY}px) scale(${t < B.b6 ? .92 : .82})`;
+  $("laptop").style.opacity = lapO;
+  const keyO = win(t, B.b2 + .2, B.b4, .5, .4);
+  $("keys").style.opacity = keyO; $("keysLabel").style.opacity = keyO;
+  $("keys").style.transform = `translateY(${(1 - ease(ramp(t, B.b2 + .2, B.b2 + .8))) * 60}px)`;
+
+  // ---------- chips ----------
+  const o4 = win(t, B.b4 + .3, B.b5), f4 = Math.round((t - B.b4) * 30);
+  $("ch4").style.opacity = o4;
+  const ch4 = [...$("ch4").children];
+  ch4.forEach((c, i) => {
+    const on = i < 3 ? (f4 >= +c.dataset.f && (i === 2 ? f4 < 110 : f4 < +ch4[i + 1].dataset.f)) : f4 >= 110;
+    c.classList.toggle("on", on);
+  });
+  const o5 = win(t, B.b5 + .3, B.b6), f5 = Math.round((t - B.b5) * 33);
+  $("ch5").style.opacity = o5;
+  [...$("ch5").children].forEach(c => c.classList.toggle("on", f5 >= +c.dataset.a && f5 < +c.dataset.b));
+  const o6 = win(t, B.b6 + .6, B.b7);
+  $("ch6").style.opacity = o6;
+  [...$("ch6").children].forEach((c, i) => { const k = back(ramp(t, B.b6 + .6 + i * .12, B.b6 + 1 + i * .12)); c.style.transform = `scale(${lerp(.6, 1, k)})`; c.style.opacity = clamp(k, 0, 1); });
+
+  // ---------- Wi-Fi ----------
+  const ow = win(t, B.b7 + .3, B.b8 + .2, .4, .4);
+  $("wifi").style.opacity = ow;
+  ["w1", "w2", "w3"].forEach((id, i) => { const ph = ((t - B.b7) * 1.6 - i * .22) % 1; $(id).style.opacity = .35 + .65 * Math.max(0, Math.sin(Math.PI * clamp(ph, 0, 1))); });
+  $("pair").style.opacity = win(t, B.b7 + .6, B.b8 + .2, .4, .4);
+  [...$("pair").children].forEach((c, i) => { const k = back(ramp(t, B.b7 + .6 + i * .15, B.b7 + 1 + i * .15)); c.style.transform = `scale(${lerp(.6, 1, k)})`; });
+
+  // ---------- end card ----------
+  const oe = ramp(t, B.b8 + .25, B.b8 + .85);
+  $("end").style.opacity = oe * (1 - ramp(t, B.end - .35, B.end));
+  $("end").querySelector("img").style.transform = `scale(${lerp(.7, 1, back(ramp(t, B.b8 + .25, B.b8 + .9)))})`;
+  $("end").querySelector("h2").style.opacity = ramp(t, B.b8 + .7, B.b8 + 1.2);
+  $("end").querySelector(".fine").style.opacity = ramp(t, B.b8 + 1.1, B.b8 + 1.6);
+  document.body.style.opacity = 1 - ramp(t, B.end - .2, B.end) * .0;   // keep the last frame visible
+
+  await Promise.all(loads.filter(Boolean));
+  return true;
+};
+window.DURATION = B.end;
+const m = location.hash.match(/t=([\d.]+)/);
+seek(m ? +m[1] : 0);
+</script>
+</body>
+</html>
