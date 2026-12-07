@@ -1,0 +1,4 @@
+# Keep each launcher in its own system's line endings
+*.bat text eol=crlf
+*.command text eol=lf
+*.py text eol=lf

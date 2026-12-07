@@ -1,5 +1,7 @@
 # Phone Controller
 
+English | [中文](README.zh-CN.md)
+
 **The steering wheel you already own.** Tilt your phone to steer racing games on your Mac or Windows PC, with gas, brake and nitro buttons under your thumbs.
 
 <p align="center">

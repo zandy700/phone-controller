@@ -737,7 +737,8 @@ def mac_name() -> str:
             return out
     except Exception:
         pass
-    return socket.gethostname().removesuffix(".local")
+    host = socket.gethostname()
+    return host[:-6] if host.endswith(".local") else host
 
 
 # ----------------------------------------------------------------------------
